@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f766e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>ASL Sign Studio</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+  <!-- MediaPipe Hands from jsDelivr CDN for free on-device browser tracking -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous" defer></script>
+  <script src="/js/fingerspell-svg.js" defer></script>
+  <script src="/js/asl-classifier.js" defer></script>
+  <script src="/js/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="/icons/icon.svg" alt="" class="brand-icon" />
+      <div>
+        <h1>ASL Sign Studio</h1>
+        <p class="subtitle" id="dict-badge">Loading ASL dictionary…</p>
+      </div>
+    </div>
+    <button id="btn-settings" class="icon-btn" aria-label="API Settings" title="Cloud Vision API Settings">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>
+    </button>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="App modes">
+    <button class="tab active" role="tab" aria-selected="true" data-tab="text-to-asl">Text → ASL</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="live-read">Live Read</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="analyze-clip">Analyze Clip</button>
+    <button class="tab" role="tab" aria-selected="false" data-tab="dictionary">Dictionary</button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: TEXT -> ASL -->
+    <section id="panel-text-to-asl" class="panel active" role="tabpanel">
+      <div class="card">
+        <form id="tts-form" class="input-row">
+          <input id="tts-input" type="text" maxlength="500" placeholder="Type English text to sign (e.g. Hello my name is Neil)" autocomplete="off" />
+          <button type="submit" class="btn primary">Sign It</button>
+        </form>
+        <div class="chips" aria-label="Example phrases">
+          <button type="button" class="chip" data-sample="Hello my name is Neil">Hello my name is Neil</button>
+          <button type="button" class="chip" data-sample="Thank you please help">Thank you please help</button>
+          <button type="button" class="chip" data-sample="Good morning friend">Good morning friend</button>
+          <button type="button" class="chip" data-sample="I love water and food">I love water and food</button>
+        </div>
+      </div>
+
+      <div class="card stage-card">
+        <div class="stage" id="asl-stage">
+          <video id="asl-video" playsinline webkit-playsinline muted preload="auto" class="hidden"></video>
+          <div id="asl-fingerspell" class="fs-stage hidden"></div>
+          <div id="asl-placeholder" class="stage-placeholder">
+            <div class="placeholder-icon">🤟</div>
+            <p>Enter any word or sentence above to play real ASL video clips, with automatic fingerspelling for names &amp; unlisted words.</p>
+          </div>
+          <div id="stage-overlay-pill" class="stage-pill hidden"></div>
+        </div>
+
+        <div id="stage-caption" class="stage-caption hidden">
+          <div>
+            <strong id="caption-word"></strong>
+            <span id="caption-meta" class="muted"></span>
+          </div>
+          <span id="caption-source" class="source-tag"></span>
+        </div>
+
+        <div class="transport">
+          <div class="transport-group">
+            <button id="btn-prev" class="btn" disabled>⏮ Prev</button>
+            <button id="btn-play-pause" class="btn primary" disabled>▶ Play</button>
+            <button id="btn-next" class="btn" disabled>Next ⏭</button>
+          </div>
+          <div class="transport-group">
+            <label class="inline-select">
+              <span>Speed</span>
+              <select id="sel-speed">
+                <option value="0.5">0.5×</option>
+                <option value="0.75">0.75×</option>
+                <option value="1" selected>1×</option>
+              </select>
+            </label>
+            <label class="toggle-label">
+              <input id="chk-loop" type="checkbox" />
+              <span>Loop</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="sequence-strip" class="sequence-strip" aria-label="Sign sequence"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LIVE READ (FREE BROWSER MODE) -->
+    <section id="panel-live-read" class="panel" role="tabpanel">
+      <div class="card">
+        <div class="live-stage" id="live-stage">
+          <video id="live-video" playsinline webkit-playsinline muted></video>
+          <canvas id="live-canvas"></canvas>
+
+          <div id="live-placeholder" class="stage-placeholder">
+            <div class="placeholder-icon">📷</div>
+            <p>Free on-device ASL recognition using MediaPipe Hands. Start your camera or load a video file to read A–Z fingerspelling &amp; starter everyday signs.</p>
+          </div>
+
+          <div class="live-hud" id="live-hud">
+            <div class="ring-wrap" title="Hold sign steady to commit">
+              <svg class="progress-ring" width="76" height="76" viewBox="0 0 76 76">
+                <circle class="ring-bg" cx="38" cy="38" r="32" />
+                <circle class="ring-fg" id="hold-ring" cx="38" cy="38" r="32" stroke-dasharray="201.06" stroke-dashoffset="201.06" />
+              </svg>
+              <div class="ring-label" id="detected-label">—</div>
+            </div>
+            <div class="hud-meta">
+              <span id="detected-kind" class="badge muted">READY</span>
+              <span id="detected-conf" class="muted">0%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-row">
+          <button id="btn-start-cam" class="btn primary">Start Camera</button>
+          <button id="btn-flip-cam" class="btn" disabled>🔄 Flip</button>
+          <label class="btn file-btn">
+            📁 Load Video
+            <input id="live-video-file" type="file" accept="video/*" hidden />
+          </label>
+          <label class="toggle-label">
+            <input id="chk-skeleton" type="checkbox" checked />
+            <span>Skeleton</span>
+          </label>
+          <label class="inline-select">
+            <span>Hold</span>
+            <select id="sel-hold">
+              <option value="600">0.6s</option>
+              <option value="850" selected>0.85s</option>
+              <option value="1200">1.2s</option>
+            </select>
+          </label>
+        </div>
+        <p id="live-status" class="status-line muted">Camera off. MediaPipe loads on demand.</p>
+      </div>
+
+      <div class="card">
+        <div class="transcript-header">
+          <h2>Recognized Text</h2>
+          <div class="controls-row compact">
+            <button id="btn-space" class="btn small">Space</button>
+            <button id="btn-backspace" class="btn small">⌫</button>
+            <button id="btn-clear-text" class="btn small">Clear</button>
+            <button id="btn-speak" class="btn small primary">🔊 Speak</button>
+            <button id="btn-live-to-asl" class="btn small">🤟 Sign Back</button>
+          </div>
+        </div>
+        <textarea id="live-transcript" rows="3" placeholder="Hold each ASL letter or sign steady until the ring fills…"></textarea>
+        <div class="legend">
+          <strong>Supported on-device:</strong> Fingerspelling <code>A–Z</code> + everyday signs
+          <span class="badge sign">HELLO</span>
+          <span class="badge sign">THANK YOU</span>
+          <span class="badge sign">YES</span>
+          <span class="badge sign">NO</span>
+          <span class="badge sign">PLEASE</span>
+          <span class="badge sign">I LOVE YOU</span>
+          <span class="badge sign">STOP</span>
+          <span class="badge sign">OK (F)</span>
+          <span class="badge sign">GOOD</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ANALYZE CLIP (OPTIONAL CLOUD VISION API) -->
+    <section id="panel-analyze-clip" class="panel" role="tabpanel">
+      <div class="card">
+        <h2>Full Video Clip Translation (Optional Cloud Vision)</h2>
+        <p class="muted">Upload a short ASL clip or record one here. Evenly spaced keyframes are extracted in your browser and analyzed by your chosen Vision API.</p>
+
+        <div class="controls-row">
+          <label class="btn primary file-btn">
+            📁 Choose Video Clip
+            <input id="clip-file-input" type="file" accept="video/*" hidden />
+          </label>
+          <button id="btn-record-clip" class="btn">⏺ Record Clip</button>
+          <label class="inline-select">
+            <span>Frames</span>
+            <select id="sel-frame-count">
+              <option value="6">6 frames</option>
+              <option value="8" selected>8 frames</option>
+              <option value="12">12 frames</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="recorder-box" class="recorder-box hidden">
+          <video id="rec-preview" playsinline webkit-playsinline muted autoplay></video>
+          <div class="controls-row">
+            <span id="rec-timer" class="badge sign">00:00</span>
+            <button id="btn-stop-record" class="btn danger">⏹ Stop &amp; Extract Frames</button>
+          </div>
+        </div>
+
+        <div id="clip-thumbs" class="thumbs-strip"></div>
+
+        <div class="provider-row">
+          <label class="inline-select">
+            <span>Provider</span>
+            <select id="sel-provider">
+              <option value="gemini">Google Gemini (gemini-2.5-flash)</option>
+              <option value="openai">OpenAI (gpt-4o-mini)</option>
+              <option value="xai">xAI Grok (grok-2-vision-latest)</option>
+            </select>
+          </label>
+          <span id="provider-key-status" class="badge muted">Checking key…</span>
+          <button id="btn-open-settings-inline" type="button" class="btn small">Configure Key</button>
+        </div>
+
+        <input id="clip-context" type="text" maxlength="300" placeholder="Optional context (e.g. 'asking for directions' or 'introducing myself')" />
+
+        <div class="controls-row">
+          <button id="btn-analyze-clip" class="btn primary" disabled>✨ Analyze Clip</button>
+          <span id="clip-status" class="muted"></span>
+        </div>
+      </div>
+
+      <div id="clip-result-card" class="card hidden">
+        <div class="transcript-header">
+          <h2>Translation</h2>
+          <div class="controls-row compact">
+            <span id="clip-conf-badge" class="badge"></span>
+            <button id="btn-clip-speak" class="btn small">🔊 Speak</button>
+            <button id="btn-clip-sign-back" class="btn small primary">🤟 Sign Back</button>
+          </div>
+        </div>
+        <p id="clip-translation" class="translation-text"></p>
+        <div id="clip-glosses" class="gloss-list"></div>
+        <p id="clip-notes" class="muted small-text"></p>
+      </div>
+    </section>
+
+    <!-- TAB 4: DICTIONARY -->
+    <section id="panel-dictionary" class="panel" role="tabpanel">
+      <div class="card">
+        <div class="input-row">
+          <input id="dict-search" type="search" placeholder="Search 650+ verified ASL video signs (e.g. hello, family, water…)" autocomplete="off" />
+        </div>
+        <div id="dict-alpha" class="alpha-bar" aria-label="Filter by starting letter"></div>
+        <p id="dict-summary" class="muted small-text"></p>
+        <div id="dict-grid" class="dict-grid"></div>
+        <div class="center-row">
+          <button id="btn-dict-more" class="btn hidden">Load More</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- SETTINGS MODAL -->
+  <dialog id="settings-dialog" class="modal">
+    <form method="dialog" class="modal-card">
+      <div class="modal-header">
+        <h2>Cloud Vision API Keys</h2>
+        <button type="submit" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <p class="muted small-text">
+        Optional — only needed for the <strong>Analyze Clip</strong> tab. Keys are saved strictly in your browser's <code>localStorage</code> and sent per-request via header (never logged or stored on the server).
+      </p>
+      <label class="field">
+        <span>Google Gemini API Key</span>
+        <input id="key-gemini" type="password" placeholder="AIza…" autocomplete="off" />
+      </label>
+      <label class="field">
+        <span>OpenAI API Key</span>
+        <input id="key-openai" type="password" placeholder="sk-…" autocomplete="off" />
+      </label>
+      <label class="field">
+        <span>xAI (Grok) API Key</span>
+        <input id="key-xai" type="password" placeholder="xai-…" autocomplete="off" />
+      </label>
+      <div class="modal-actions">
+        <button type="button" id="btn-clear-keys" class="btn danger">Clear Saved Keys</button>
+        <button type="button" id="btn-save-keys" class="btn primary">Save Keys</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DICTIONARY VIDEO PREVIEW MODAL -->
+  <dialog id="preview-dialog" class="modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="preview-word">Sign</h2>
+        <button type="button" id="btn-close-preview" class="icon-btn" aria-label="Close">✕</button>
+      </div>
+      <video id="preview-video" playsinline webkit-playsinline controls autoplay loop muted class="preview-video"></video>
+      <p id="preview-attr" class="muted small-text"></p>
+      <div class="modal-actions">
+        <button type="button" id="btn-preview-sign" class="btn primary">Use in Text → ASL</button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>
